@@ -1,0 +1,409 @@
+---
+title: "lab_12 (alternate)"
+author: "Aidan Hughes"
+date: "2026-11-19"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## You will need
+
+* rvest, tidytext, textstem and our usual libraries
+
+## Load libraries and establish settings
+
+**Task** Create a codeblock and load appropriate packages and settings for this lab.
+
+```{r}
+# library always needed
+library(tidyverse)
+
+# library needed for Pre-Lab 12 work
+library(tidytext)
+
+# library needed for Pre-Lab 11 work
+library(rvest)
+library(janitor)
+library(xml2)
+```
+
+This lab combines the two skills we've picked up in the last two pre-labs: scraping a page with `rvest` (pre_lab_11) and analyzing a body of text with `tidytext` (pre_lab_12). Instead of starting from a CSV, you're going to scrape your own two bodies of text to compare -- the same idea as the Republican/Democratic platform comparison in pre_lab_12, but now you're collecting the text yourself.
+
+We'll scrape press releases from the top leader of each party in the U.S. House: House Majority Leader Steve Scalise (R-La.) and House Democratic Leader Hakeem Jeffries (D-N.Y.). Their jobs are mirror images of each other -- each one is the chief messenger for his party in the House -- so differences in the words they choose say something about how each party is talking to voters.
+
+Both offices' websites are built on the same template that a lot of House members use. That's good news: once you figure out how to scrape one, the exact same code works on the other one. You only need to change the URL.
+
+(Note: these pages update as new releases are published, so if you run this weeks from now, you'll be looking at different releases than the ones we discussed in class. That's fine -- the code should still work the same way.)
+
+### AI USE PERMITTED FOR ALL COMPONENTS OF Q1
+
+## Questions
+
+**Q1.** In this question you'll scrape the 10 most recent press releases from each leader's site -- <https://scalise.house.gov/media/press-releases> and <https://democraticleader.house.gov/media/press-releases> -- combine them into one dataframe, and find the most common words. We'll go step by step, starting with Scalise.
+
+**Q1a.** First, read in the HTML from Scalise's press release page. Store the URL in a variable called `scalise_url`, then use `read_html()` to read in the page and store it as `scalise_page`, the same way pre_lab_11 did with the election results page.
+
+```{r}
+scalise_url <- "https://scalise.house.gov/media/press-releases"
+  
+scalise_page <- scalise_url |>
+  read_html()
+
+# display the html below
+scalise_page
+
+# side note to self if curious for understand code, yes below line would alt work (w/out storing url first)
+# scalise_page <- read_html("https://scalise.house.gov/media/press-releases")
+```
+
+**Q1b.** Next, find the headlines. Right-click on the headline of the first press release and choose "Inspect." You'll see the headline is an `<a>` tag sitting inside a `<div>` that has `class="h3 ..."`.
+
+In pre_lab_11 we grabbed elements using only tag names, like `html_elements("li a")`. On this site, plain tag names won't work as well, because almost everything on the page is a `<div>`. Instead, we can use the **class** name we just found in the inspector. In `html_elements()`, putting a period in front of a name means "find elements with this class."
+
+Use `html_elements(".h3 a")` to find every `<a>` inside an element with the class `h3` -- one headline per release. Add `head(10)` to keep just the 10 most recent. Store that in the variable `scalise_titles`.
+
+```{r}
+scalise_titles <- scalise_page |>
+  html_elements(".h3 a") |>
+  head(10)
+```
+
+**Q1c.** Then, find the text of each release. Look a little further down in the inspector: the text is in one or more `<p>` tags, all wrapped inside a `<div>` with `class="evo-press-release__body"`. Use `html_elements(".evo-press-release__body")` to find every element with that class -- one body per release, with all of its paragraphs together. Add `head(10)` again and store it in the variable `scalise_bodies`.
+
+```{r}
+scalise_bodies <- scalise_page |>
+  html_elements(".evo-press-release__body") |>
+  head(10)
+```
+
+**Q1d.** Finally, use `tibble()` to turn this information into a dataset called `scalise`, the same way pre_lab_11 built `committees_with_urls`. You should have one column called `title` with the press release title, one column called `body` with the press release text, and another column called `leader` that indicates who the press release is from ("Scalise (R)"). Use `html_text(trim = TRUE)` on `scalise_titles` and `scalise_bodies` to get the text out. You should end up with 10 rows.
+
+```{r}
+scalise <- tibble(
+  title = scalise_titles |> html_text(trim = TRUE),
+  body = scalise_bodies |> html_text(trim = TRUE),
+  leader = "Scalise (R)"
+)
+```
+
+**Q1e.** Now do the same for Jeffries. Both sites are built on the same template, so you can copy your code from Q1a through Q1d, change the URL, and change "scalise" to "jeffries" in the variable names. Set the `leader` column to "Jeffries (D)" and store the result as `jeffries`.
+
+```{r}
+jeffries_url <- "https://democraticleader.house.gov/media/press-releases"
+  
+jeffries_page <- jeffries_url |>
+  read_html()
+
+# display the html below
+jeffries_page
+```
+
+```{r}
+jeffries_titles <- jeffries_page |>
+  html_elements(".h3 a") |>
+  head(10)
+```
+
+```{r}
+jeffries_bodies <- jeffries_page |>
+  html_elements(".evo-press-release__body") |>
+  head(10)
+```
+
+```{r}
+jeffries <- tibble(
+  title = jeffries_titles |> html_text(trim = TRUE),
+  body = jeffries_bodies |> html_text(trim = TRUE),
+  leader = "Jeffries (D)"
+)
+```
+
+**Q1f.** Combine `scalise` and `jeffries` into a single dataframe called `releases` using `bind_rows()`, the same way you did in lab_11. <- Use pre-lab 5!
+
+```{r}
+releases <- bind_rows(scalise, jeffries)
+
+View(releases)
+```
+
+**Q1g.** Now, following the example in the pre_lab, make a list of unique words from the `body` column of `releases` and remove the standard tidytext stop words. Look at what's left over -- you should notice a handful of words that aren't in the stop words list but show up constantly anyway, not because they're meaningful content. Add those as custom stop words, the same way the pre_lab added "united" and "america" for the party platforms. Finally, produce a top 10 list of words (combining both leaders) with their percentages. What's the leading word, and what does it tell you -- or not tell you -- about the differences between the two leaders?
+
+**A1.** Top word is "Scalise." Searched "Scalise" in "releases" dataframe, saw where it highlighted the word in body text. All mentions of Scalise are marked as "Scalise (R)," meaning the press releases for democratic Jeffries did not include mention of him. Unless I missed something, it appears Jeffries didn't say Scalise's name. The focus of his rhetoric is not on the republican house majority leader. (Note this doesn't mean Scalise talked about himself. A press release that introduces and quotes him will contain his name.)
+
+In case Scalise was actually supposed to be one of the stop words, I'll look at the next word, "democrats." When I click to filter the "body" column of "releases" for "democrats," I saw four times for Scalise (R), seven for Jeffries (D). While party names sometimes appear in a press release outside of interview material, Jeffries likely referred to his own party more than Scalise referred to the opposing party.
+
+```{r}
+# make a list of unique words from the `body` column of `releases`
+unique_words_releases <- releases |>
+  # just looking at body column
+  select(body) |>
+  # function format: unnest_tokens(this is column put unique words into, what deriving unique words from)
+  unnest_tokens(word, body)
+
+View(unique_words_releases)
+# note these are not unique words yet, just all the words, including repeats.
+```
+
+```{r}
+# load stop words. tidyverse has a built in list; that's why loading in method is diff from previously used
+data("stop_words")
+```
+
+```{r}
+# remove the standard tidytext stop words
+unique_words_releases <- unique_words_releases |>
+  # give me only rows where there ISN'T a match w stop words
+  anti_join(stop_words)
+```
+
+```{r}
+# I want to see what words are showing up a lot that I can add to stop words
+unique_words_releases |>
+  group_by(word) |>
+  # gimme number of rows (times) that word appears
+  summarize(n = n()) |>
+  arrange(desc(n)) |>
+  top_n(25)
+```
+
+
+```{r}
+# add to stop words the additional words see a lot of in this data, after viewing resulting dataset above
+# I'm removing several political position words since people's names will be present
+# I also had scrolled through the dataset without doing the last code chunk before did it, so there are some words here that don't actually come up that often. leaving them in anyways.
+stop_words <- stop_words |>
+  add_row(word = "house") |>
+  add_row(word = "leader") |>
+  # "R-La." is shorthand indicating that a politician is a Republican from Louisiana
+  add_row(word = "la") |>
+  # pros and cons to taking out "majority"- often means majority leader, can also be talking about party      majority, which could be desirable or not by a speaker
+  # or majority as opposed to minority, or some other purpose
+  # I'll put it here for now
+  add_row(word = "majority") |>
+  add_row(word = "emphasized") |>
+  add_row(word = "highlighted") |>
+  # "accountable" could also carry significance in meaning. I'll leave in for now.
+  # d.c is usually dateline
+  add_row(word = "d.c") |>
+  # leadership sounds more substantial in potential significance then leader, so leave it in
+  add_row(word = "speaker") |>
+  add_row(word = "fox") |>
+  # leaving "america's" in, in case something valuable comes up in bigram later
+  add_row(word = "america") |>
+  add_row(word = "american") |>
+  # "joined by" or "[person] joined us" is often used for interviews
+  add_row(word = "joined") |>
+  add_row(word = "press") |>
+  add_row(word = "network's") |>
+  add_row(word = "morning") |>
+  add_row(word = "mornings") |>
+  add_row(word = "discuss")
+```
+
+```{r}
+# now let's do that removal again, with additional words don't want
+unique_words_releases <- unique_words_releases |>
+  # give me only rows where there ISN'T a match w stop words
+  anti_join(stop_words)
+
+# Ok I still see "network's" in the dataframe for some reason, and it doesn't show up when I type it in the search bar in the dataframe (even though it's there when I search "network.") Must be something about the apostrophe or hidden white space that somehow wasn't cut. Typing this note only because I'm curious. I'll move on.
+```
+
+
+```{r}
+# produce a top 10 list of words with their percentages
+# (I assume "combining both leaders" in instructions means using the whole dataset, not yet spplitting)
+unique_words_releases |>
+  group_by(word) |>
+  # gimme number of rows (times) that word appears
+  summarize(n = n()) |>
+  arrange(desc(n)) |>
+  mutate(percent = (n/sum(n))*100) |>
+  top_n(10)
+```
+
+
+### STOP! NO AI USE PAST THIS POINT
+
+**Q2.** Now split your unique-words dataframe into two dataframes, one per leader, the same way pre_lab_12 split the platforms into `unique_words_rep` and `unique_words_dem`. Produce a top 10 list of words for each leader.
+
+What do the two lists suggest about how each party is using its leader's press releases? Before you answer, look at the dates on each website -- do the two sets of 10 releases cover the same stretch of time? How might that affect your comparison?
+
+**A2.**
+
+First, considerations and context before answer:
+
+Scalise (R) press releases cover July to October 2026.
+Jeffries (D) press releases cover November 2026.
+
+Note to self, full names: Hakeem Jeffries (D), Steve Scalise (R)
+
+Midterm election was November 3. The Jeffries press releases were on and after November 9.
+
+## further context
+Lots of democrats (5), president (5) and republicans (5) mentioned by Republican leader Scalise.
+Lots of democratic (9), democrats (7) and people (7) mentioned by Democratic leader Jeffries.
+
+Next tier:
+
+Lots of accountable (5), crooks (5) and committed (4) mentioned by Democratic leader Jeffries.
+Next tier for Republican Scalise includes business (3), embrace (3), and importance (3).
+Business sometimes is "Fox Business Network," but also can be uses like this example here: "You're seeing some of these blue anti-business states maybe where people are leaving." Press release: https://scalise.house.gov/press-releases/scalise-house-republicans-are-lowering-costs-and-bringing-back-american-manufacturing 
+
+#### ANSWER
+
+Democrats won the majority in the House of Representatives in the November 2026 election. The House majority had been Republican since 2023. After the election, Jeffries was probably celebrating the Democratic party's success, including speaking about accountability (of those in power) through checks and balances in government (since Trump has been writing many executive orders and has been supported by a Republican House majority). He probably spoke about Democratic representatives' commitment to acting in the American public's best interest (or for the "people"). This is all conjecture based on context and data. I have not read the press releases.
+
+Regarding the fact that Republican leader Scalise's press releases had several uses of "democrats" (5), "president" (5) and "republicans" (5):
+-> It's interesting that Scalise referred to democrats and republicans about the same number of times. (Again, the press release might include unquoted material that says one of these words.) This makes sense if Scalise was talking about the two parties competing in the then-upcoming election, what each party wanted and so on. It seems Scalise also spoke about the president of the U.S., aligning the intentions/goals of republican representatives with Trump's.
+
+```{r}
+# "split your unique-words dataframe into two dataframes, one per leader" -> I don't think that's literally what it means. Can't do that bc unique_words_releases doesn't have "leader" categorization.
+# do what did in pre-lab 
+unique_words_rep <- releases |>
+  filter(leader == "Scalise (R)") |>
+  select(body) |>
+  unnest_tokens(word, body)
+
+unique_words_dem <- releases |>
+  filter(leader == "Jeffries (D)") |>
+  select(body) |>
+  unnest_tokens(word, body)
+```
+
+```{r}
+# produce a top 10 list of words for each leader
+
+unique_words_rep |>
+  # get rid of stop words
+  anti_join(stop_words) |>
+  group_by(word) |>
+  summarize(n = n()) |>
+  arrange(desc(n)) |>
+  mutate(percent = (n/sum(n))*100) |>
+  top_n(10)
+
+unique_words_dem |>
+  # get rid of stop words
+  anti_join(stop_words) |>
+  group_by(word) |>
+  summarize(n = n()) |>
+  arrange(desc(n)) |>
+  mutate(percent = (n/sum(n))*100) |>
+  top_n(10)
+```
+The 14 scalises are for rep.
+
+tbl_df 11x3 is rep, which is scalise. Makes sense
+
+**Q3.** Make a list of the top 10 bigrams for each leader separately, following the same `separate()`/`anti_join()` approach from pre_lab_12. What's the top bigram for each leader, and what does the overall shape of each list tell you about how each office writes its releases?
+
+**A3.**
+For Scalise (R), top bigram is "steve scalise."
+For Jeffries (D), top bigram is "hakeem jeffries."
+
+The press releases for each office reference the candidate (or elected person) a lot. The press releases for Jeffries do this even more, based on top bigrams "designate hakeem," "jeffries appeared," "jeffried held," and "jeffries issued." For Scalise, only the very top bigram includes his name. This is followed by "business network’s," "lower costs," and other word combinations related to action topics/issues and goals.
+
+```{r}
+# Create a dataframe with the top two-word phrases for Republican press releases
+
+releases |>
+  filter(leader == "Scalise (R)") |>
+  unnest_tokens(bigram, body, token = "ngrams", n = 2) |>
+  # separate() splits the "bigram" column into two new columns, "word1" and "word2",
+  # using the space between the two words (sep = " ") as the dividing point
+  # separate(name of column applying function to, the columns, here is where separate)
+  separate(bigram, c("word1", "word2"), sep = " ") |>
+  
+  # Get rid of the rows where word1 is a stop word
+  # btw could also do join_by instead of by = c()
+  anti_join(stop_words, by = c("word1" = "word")) |>
+  #Get rid of the rows where word2 is a stop word
+  anti_join(stop_words, by = c("word2" = "word")) |>
+  #create new column called bigram which pastes together the values in word1 and word2 and separates the values with a space
+  mutate(bigram = paste(word1, word2, sep=" ")) |>
+  group_by(bigram) |>
+  summarize(n = n()) |>
+  arrange(desc(n)) |>
+  mutate(percent = (n/sum(n))*100)
+
+# running this code shows top ten
+```
+
+```{r}
+# Create a dataframe with the top two-word phrases for Democratic press releases
+
+releases |>
+  filter(leader == "Jeffries (D)") |>
+  unnest_tokens(bigram, body, token = "ngrams", n = 2) |>
+  # separate() splits the "bigram" column into two new columns, "word1" and "word2",
+  # using the space between the two words (sep = " ") as the dividing point
+  # separate(name of column applying function to, the columns, here is where separate)
+  separate(bigram, c("word1", "word2"), sep = " ") |>
+  
+  # Get rid of the rows where word1 is a stop word
+  # btw could also do join_by instead of by = c()
+  anti_join(stop_words, by = c("word1" = "word")) |>
+  #Get rid of the rows where word2 is a stop word
+  anti_join(stop_words, by = c("word2" = "word")) |>
+  #create new column called bigram which pastes together the values in word1 and word2 and separates the values with a space
+  mutate(bigram = paste(word1, word2, sep=" ")) |>
+  group_by(bigram) |>
+  summarize(n = n()) |>
+  arrange(desc(n)) |>
+  mutate(percent = (n/sum(n))*100)
+
+# running this code shows top ten
+```
+
+
+**Q4.** Using Jeffries' unique-words dataframe from Q2, compare the top 10 words you get from the original words, the stemmed words, and the lemmatized words (the same three-way comparison pre_lab_12 walked through for the party platforms). What differences do you notice?
+
+**A4.**
+
+A lot of similarity between stemmed and lemmatized- things related to names, democrat*, designation, etc.
+
+Higher numbers in stemmed and lemmatized (as expected) than normal bigram, since it's like looking at root words.
+
+For all, references to Jeffries are in the top.
+
+```{r}
+# install.packages("pacman") # comment this line out after you run it the first time
+pacman::p_load_gh("trinker/textstem")
+library(textstem)
+```
+
+```{r}
+unique_words_dem_stem <- stem_words(unique_words_dem$word) |> as_tibble() |> rename(word = value)
+
+unique_words_dem_stem |>
+  anti_join(stop_words) |>
+  group_by(word) |>
+  summarize(n = n()) |>
+  arrange(desc(n)) |>
+  mutate(percent = (n/sum(n))*100)
+```
+
+```{r}
+unique_words_dem_lemma <- unique_words_dem |>
+  mutate(word = lemmatize_words(word))
+
+unique_words_dem_lemma |>
+  anti_join(stop_words) |>
+  group_by(word) |>
+  summarize(n = n()) |>
+  arrange(desc(n)) |>
+  mutate(percent = (n/sum(n))*100)
+```
+
+
+**BONUS** Finally, run a sentiment analysis on each leader's unique-words dataframe separately using the "bing" lexicon, the same way pre_lab_12 did for the party platforms. How does the positive/negative balance compare between the two leaders, and is there anything that looks miscategorized in either list?
+
+**BONUS ANSWER**
+
+```{r}
+
+```
