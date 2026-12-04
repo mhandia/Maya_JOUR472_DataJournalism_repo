@@ -1,0 +1,211 @@
+---
+title: "FinalProjectMilestone2"
+author: "Maya Hand"
+date: "2026-12-03"
+output: html_document
+---
+
+I am working with the House of Representatives' Statement of Disbursements (SOD) data from 2025 and 2026.
+
+Here are the archived quarters: https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/archive
+And here is the latest quarter:
+https://www.house.gov/the-house-explained/open-government/statement-of-disbursements
+
+**My Questions:**
+
+*1* By how many dollars have office expenditures increased or decreased over the last five years? (I might want to adjust for inflation. If that's too time-consuming, I can do the comparison without.)
+
+-> If I do stick to this question, I will combine more dataframes than I do below. Alternatively:
+
+By how many dollars have office expenditures increased or decreased since January 2025?
+(But this might not be as useful of a question.)
+
+*2* Did representatives in competitive districts (relatively small margin of victory) spend more on travel than representatives in less competitive districts, between January 2025 and September 2026?
+
+-> For this, I will use congressional election results data.
+
+*3* What is the relationship between the amount of money a representative spends on travel and their district's geographical size (if there is a pattern/relationship)?
+
+-> For this, I will need state geographical info.
+
+*4* What is the relationship between the amount of money representatives spend on travel and the distance between their state and DC (if there is a pattern/relationship)?
+
+-> For this, I will need geographical info.
+
+*5* Which companies receive the most money through House travel expenditures?
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+# Load Libraries
+library(tidyverse)
+```
+
+```{r}
+# import data
+Jan_March_2025 <- read_csv("data/JANUARY-MARCH-2025-SOD-DETAIL-GRID-FINAL.csv")
+April_June_2025 <- read_csv("data/APRIL-JUNE 2025 SOD DETAIL GRID-FINAL.csv")
+July_Sept_2025 <- read_csv("data/JULY-SEPTEMBER 2025 SOD DETAIL GRID-FINAL.csv")
+Oct_Dec_2025 <- read_csv("data/OCT-DEC-2025-SOD-DETAIL-GRID-FINAL.csv")
+Jan_March_2026 <- read_csv("data/JAN-MAR 2026 SOD DETAIL GRID-FINAL.csv")
+April_June_2026 <- read_csv("data/APRIL-JUNE 2026 SOD DETAIL GRID-FINAL.csv")
+July_Sept_2026 <- read_csv("data/JULY-SEPT-2026-SOD-DETAIL-GRID-FINAL.csv")
+```
+
+Claude link comparing column headers: https://claude.ai/share/0bf863ea-0432-4c55-94a9-b820143fa357
+
+-> One df has a blank, extra column
+-> One column header has whitespace for all dfs
+-> Other than that, column headers are the same
+
+Claude link how to delete a column: https://claude.ai/share/084560c2-bf02-4820-8d32-9307ec96af8b
+
+```{r}
+# delete extra, blank column from the one dataframe. (It's the only dataframe that has this issue.)
+July_Sept_2025 <- July_Sept_2025 |> select(-19)
+```
+
+```{r}
+# According to Claude, the AMOUNT header is padded with a long run of trailing spaces in all seven files.
+# I want to remove any whitespace from column headers. I'm doing this before binding dataframes, just in case the AMOUNT columns don't all have the same number of spaces.
+
+names(Jan_March_2025) <- trimws(names(Jan_March_2025))
+names(April_June_2025) <- trimws(names(April_June_2025))
+names(July_Sept_2025) <- trimws(names(July_Sept_2025))
+names(Oct_Dec_2025) <- trimws(names(Oct_Dec_2025))
+names(Jan_March_2026) <- trimws(names(Jan_March_2026))
+names(April_June_2026) <- trimws(names(April_June_2026))
+names(July_Sept_2026) <- trimws(names(July_Sept_2026))
+```
+
+```{r}
+# bind rows now that dfs have same number of columns and cleaned headers
+
+House_SOD_2025_2026 <- bind_rows(Jan_March_2025, April_June_2025, July_Sept_2025, Oct_Dec_2025, Jan_March_2026, April_June_2026, July_Sept_2026)
+
+View(House_SOD_2025_2026)
+```
+
+Rows: 917,094
+Columns: 18
+
+The dates in columns "PERFORM START DT" and "PERFORM END DT" are currently data type char. I want them to be dates.
+
+I have used lubridate before, but I have not until now worked with character dates that are written with the month abbreviation in the middle, e.g., "31-Mar-25".
+
+I wanted to know whether I can use the familiar mdy() function from lubridate without needing to specify in code what format R is currently looking at, so I asked Claude.
+
+Claude replied: "dmy() from lubridate handles this format directly. It parses day, month, and year, and it accepts the abbreviated month name in the middle without any extra format string."
+
+```{r}
+# load lubridate
+library(lubridate)
+```
+
+```{r}
+# change those dates to R-recognized dates
+House_SOD_2025_2026 <- House_SOD_2025_2026 |>
+  mutate(
+    `PERFORM START DT` = dmy(`PERFORM START DT`),
+    `PERFORM END DT` = dmy(`PERFORM END DT`)
+  )
+```
+I got an error message when I ran the above codeblock, saying:
+
+Warning: There was 1 warning in `mutate()`.
+ℹ In argument: `PERFORM START DT = dmy(`PERFORM START DT`)`.
+Caused by warning:
+!  1 failed to parse.
+
+Some of the dates were not convertible and were replaced with "NA."
+
+There are 917,094 entries total. How many had non-convertible dates? Also, do all entries with "NA" under one of these date columns have "NA" for both date columns? (Are the numbers of entries identical when filtering?)
+
+```{r}
+House_SOD_2025_2026 |>
+  filter(is.na(`PERFORM START DT`)) |>
+  nrow()
+```
+
+```{r}
+House_SOD_2025_2026 |>
+  filter(is.na(`PERFORM END DT`)) |>
+  nrow()
+```
+
+Okay interesting. 67,814 rows have NA (missing values) for the column "PERFORM START DT," and 67,813 rows have NA for the column "PERFORM END DT."
+
+In this updated Claude chat (https://claude.ai/share/0bf863ea-0432-4c55-94a9-b820143fa357), there are some ideas of what these non-convertible dates were. According to Claude, they included "14-MAR-0026" (meant to be 2026) and "33707" (weird). If I want, I can go back later and look at the original dataframe (instead making the cleaned dataframe a new dataframe) to see this for myself. But I don't think doing so serves me at the moment, so I'll proceed with cleaning and analysis.
+
+I forgot to use lubridate on "TRANSACTION DATE," which I see already has "NA" in several cells. How many entries currently have "NA"? So I can compare it to how many after using lubridate.
+
+```{r}
+House_SOD_2025_2026 |>
+  filter(is.na(`TRANSACTION DATE`)) |>
+  nrow()
+```
+
+Answer: 200,700 entries (of 917,094) currently have "NA" (and note, this is indeed missing values; they are italics, not that someone typed "NA" as characters).
+
+```{r}
+# change those dates to R-recognized dates
+House_SOD_2025_2026 <- House_SOD_2025_2026 |>
+  mutate(
+    `TRANSACTION DATE` = dmy(`TRANSACTION DATE`)
+  )
+```
+
+No error message for the above codeblock. How many "NA"s now?
+
+```{r}
+House_SOD_2025_2026 |>
+  filter(is.na(`TRANSACTION DATE`)) |>
+  nrow()
+```
+
+Still 200,700! So this parsed just fine. Makes sense given no error message.
+
+Now, onto some basic analysis:
+
+Problems/limitations:
+The date issue shown above is a flaw of the data. If I do ordering and categorization by date later, it is probably best to do it by the quarter (the start and end dates) than by the transaction date.
+
+I just opened the Jan-March 2025 CSV file in excel, and MANY of the transaction date cells are blank. It's good to know the "NA"s weren't R doing something weird with unusually-written dates when I first imported the data.
+
+Timeframe:
+This time frame works for my question about travel spending and district competitiveness.
+
+Looking at codes and categories:
+
+The "PROGRAM CODE" column includes values "OTHER," "EXPEN," "WKFLO," "CONEV," and five-digit codes such as "29900." The "SORT SUBTOTAL DESCRIPTION" might be more useful to me. It includes "PERSONNEL COMPENSATION" (which appears in the "DESCRIPTION" column of the Jan-March 2025 summary file, not imported here; viewing those summary files in excel can help with seeing codes and categories), "TRAVEL" (also in the summary file), and "EQUIPMENT" (also in summary file; just checking continuity here). I'm not sure if there are some categories that are written differently in the summary files than in the detail files. Maybe it's better not to rely on the summary files (or PDFs; I could also use those) for categories. Let's see if I can find out how many unique values there are for the "SORT SUBTOTAL DESCRIPTION" column and what those values are.
+
+```{r}
+House_SOD_2025_2026 |>
+  group_by(`SORT SUBTOTAL DESCRIPTION`) |>
+  summarise(count = n()) |>
+  arrange(desc(count))
+```
+
+There are 12 rows in the results of the codeblock above, displaying 12 unique values for "SORT SUBTOTAL DESCRIPTION." There are no values that look like variations of one another, meaning there aren't discrepencies between the descriptions in the seven dataframes I joined. This is good.
+
+"TRAVEL" has the highest count (number of transactions) (274,373)! Next below it are "SUPPLIES AND MATERIALS" (173,944), "PERSONNEL COMPENSATION" (148,569) and "RENT COMMUNICATION UTILITIES" (12,6974). The category with the fewest transactions is "INSURANCE CLAIMS & INDEMNITIES" (30).
+
+Back to looking at categories:
+
+The "DESCRIPTION" column is also useful to me. Examples include (all within the category-- indicated under "SORT SUBTOTAL DESCRIPTION"-- of "TRAVEL") "MISCELLANEOUS TRAVEL", "AIRFARE COMMERCIAL TRANSPORT", "TAXI/RIDE SHARE", and "LODGING".
+
+More issues:
+
+In some rows, the "DESCRIPTION" value refers to a total instead of a single transaction, e.g., "TRAVEL TOTALS:" Since most of the entries are single transactions, for my purposes, I don't think I need to do anything to remove this. But I'm aware of it. It seems there is a total for each "SORT SUBTOTAL DESCRIPTION", for each "ORGANIZATION".
+
+Under the header "SORT SEQUENCE", these rows appear as "SUBTOTAL" instead of "DETAIL".
+
+(Note: I am going back and forth in these notes between writing with punctuation in quotes and outside of quotes. Since I started working with Claude more for the lab today, I had on my mind wanting not to confuse Claude making it think punctuation is part of a value. Even though I'm not putting this text into AI, I am now considering getting in the habit of keeping punctuation outside quotation marks. I understand that proper grammar, outside of coding, puts punctuation inside.)
+
+I am surprised that many vendor names are names of individual people. The others are a bank (variations of "	CITIBANK". I had thought the vendor names would be company names. But it appears these are maybe people who were reimbursed or from whose accounts money came? These are often different people from those indicated under "ORGANIZATION". For example, one row has "ORGANIZATION" as "2026 HON. ANDREA SALINAS" and "VENDOR NAME" as "CITIBANK". Another row for the same organization value has "VENDOR NAME" as "ZAMS KELLY L.".
+
+I don't see a column for company names, so I might need to adjust my earlier question from company to description ("DESCRIPTION" column).
+
+There are variations of Citibank: "CITIBANK", "CITIBANK -Charter Up LLC"... OH I see it now. This is where the company names are at. So I will look at those. I think plain "CITIBANK" might be the most common value. Not sure. But here are examples containing company names: "CITIBANK -AMAZON MKTPL L83GM35O3", "CITIBANK -Amazon.com 9L6H41BB3" (notice the variation in reference to the same company-- will need to work with that), "CITIBANK -PAPIER INC", and "CITIBANK -CANVA I04787-46684513".
